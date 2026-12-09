@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PNG para SVG – vetorizador por cores</title>
+<style>
+  :root { --bg:#f4f5f7; --card:#fff; --tx:#1f2328; --mut:#6b7280; --bd:#d8dce2; --ac:#1a73e8; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#16181c; --card:#20242a; --tx:#e8eaed; --mut:#9aa0a6; --bd:#3a3f47; --ac:#8ab4f8; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:24px; font-family:system-ui,sans-serif; background:var(--bg); color:var(--tx); }
+  h1 { font-size:20px; margin:0 0 16px; }
+  .wrap { display:grid; grid-template-columns:350px 1fr; gap:24px; max-width:1100px; margin:auto; align-items:start; }
+  @media (max-width:900px){ .wrap{ grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:16px; }
+  h2 { font-size:13px; color:var(--mut); text-transform:uppercase; letter-spacing:.04em; margin:16px 0 8px; }
+  h2:first-child { margin-top:0; }
+  .row { display:flex; align-items:center; gap:8px; margin-bottom:8px; font-size:14px; }
+  .row > label:first-child { flex:1; }
+  .row input[type=range] { flex:1.2; }
+  .row output { width:34px; text-align:right; font-family:monospace; font-size:13px; }
+  input[type=text], textarea, select { background:var(--card); color:var(--tx); border:1px solid var(--bd); border-radius:6px; padding:6px 8px; font:inherit; font-size:14px; }
+  textarea { width:100%; height:70px; font-family:monospace; font-size:12px; resize:vertical; }
+  select { max-width:170px; }
+  button { background:var(--ac); color:#fff; border:0; border-radius:6px; padding:8px 12px; font:inherit; font-size:14px; cursor:pointer; }
+  button.sec { background:transparent; color:var(--ac); border:1px solid var(--ac); }
+  button:disabled { opacity:.45; cursor:default; }
+  .btns { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
+  .hint { font-size:12px; color:var(--mut); margin:4px 0 0; }
+  .seg { display:flex; gap:16px; margin-bottom:8px; font-size:14px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:640px){ .grid2{ grid-template-columns:1fr; } }
+  .view { position:relative; height:400px; overflow:hidden; background:var(--bg); border:1px solid var(--bd); border-radius:8px; touch-action:none; cursor:grab; user-select:none; }
+  @media (max-width:640px){ .view{ height:300px; } }
+  .view.pick { cursor:crosshair; }
+  .view.panning { cursor:grabbing; }
+  .view.drag { outline:3px dashed var(--ac); }
+  .stage { position:absolute; left:0; top:0; transform-origin:0 0; background-color:#fff;
+    background-image:linear-gradient(45deg,#ccc 25%,transparent 25%,transparent 75%,#ccc 75%),linear-gradient(45deg,#ccc 25%,transparent 25%,transparent 75%,#ccc 75%);
+    background-size:20px 20px; background-position:0 0,10px 10px; }
+  .stage canvas, .stage svg { width:100%; height:100%; display:block; }
+  .ph { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--mut); font-size:14px; padding:20px; text-align:center; }
+  .zbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .zbar button { padding:6px 12px; }
+  #zv { font:13px monospace; min-width:48px; text-align:center; }
+  .q { width:20px; height:20px; padding:0; border-radius:50%; font-size:12px; line-height:1; flex:none; background:transparent; color:var(--ac); border:1px solid var(--ac); }
+  .q.on { background:var(--ac); color:#fff; }
+  .helpbox { font-size:12.5px; line-height:1.45; margin:-2px 0 10px; padding:8px 10px; background:var(--bg); border-left:3px solid var(--ac); border-radius:4px; color:var(--tx); }
+  .helpbox[hidden] { display:none; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .chip { display:flex; align-items:center; gap:2px; border:1px solid var(--bd); border-radius:6px; padding:2px 4px; font:12px monospace; }
+  .chip input { width:26px; height:24px; padding:0; border:0; background:none; }
+  .chip b { cursor:pointer; color:var(--mut); padding:0 3px; }
+  #status { font-size:13px; color:var(--mut); margin:12px 0 0; min-height:18px; }
+  h3 { font-size:14px; margin:0 0 8px; }
+</style>
+</head>
+<body>
+<h1>PNG para SVG</h1>
+<div class="wrap">
+  <div class="card">
+    <h2>Imagem</h2>
+    <div class="btns" style="margin-top:0"><button id="up">Subir PNG</button><button class="sec" id="helpall">? Explicar tudo</button><input type="file" id="file" accept="image/*" hidden></div>
+    <p class="hint">Ou arraste a imagem para o quadro "Original", ou cole com Ctrl+V.</p>
+
+    <h2>Cores</h2>
+    <div class="seg">
+      <label><input type="radio" name="mode" value="auto" checked> Automático</label>
+      <label><input type="radio" name="mode" value="manual"> Informar as cores</label>
+    </div>
+    <div class="row"><label>Máximo de cores</label><input type="range" id="k" min="2" max="16" value="6"><output id="kv">6</output></div>
+    <div id="assist" hidden>
+      <textarea id="hexes" placeholder="#FFD93D #6B5840 #A5835F #FFFFFF #000000"></textarea>
+      <div class="btns"><button class="sec" id="detect">Detectar cores da imagem</button><button class="sec" id="clr">Limpar</button></div>
+      <div class="chips" id="chips"></div>
+      <p class="hint">Cole hexadecimais (espaço, vírgula ou linha), edite as bolinhas ou clique na imagem original para pegar uma cor. Cada pixel vai para a cor da lista mais próxima.</p>
+    </div>
+    <div class="row"><label><input type="checkbox" id="bg"> Remover fundo sólido</label></div>
+
+    <h2>Qualidade</h2>
+    <div class="row"><label>Resolução de trabalho</label>
+      <select id="res"><option>256</option><option>384</option><option selected>512</option><option>768</option><option>1024</option></select></div>
+    <div class="row"><label>Limiar de transparência</label><input type="range" id="alpha" min="1" max="254" value="128"><output id="alphav">128</output></div>
+    <div class="row"><label>Tolerância de cor</label><input type="range" id="tol" min="0" max="80" value="28"><output id="tolv">28</output></div>
+    <div class="row"><label>Ignorar manchas (px²)</label><input type="range" id="spk" min="0" max="60" value="6"><output id="spkv">6</output></div>
+    <div class="row"><label>Suavização</label><input type="range" id="smo" min="0" max="6" value="2"><output id="smov">2</output></div>
+    <div class="row"><label>Simplificação</label><input type="range" id="simp" min="0" max="30" value="7"><output id="simpv">0.7</output></div>
+    <div class="row"><label>Traço</label><select id="curve"><option value="1">Curvas Bézier</option><option value="0">Retas (poligonal)</option></select></div>
+    <div class="row"><label>Ordem das camadas</label><select id="ord"><option value="area">Maior área embaixo</option><option value="list">Ordem da lista</option></select></div>
+    <p class="hint">As camadas são empilhadas, sem frestas entre as cores. Cada cor vira um caminho, o que facilita trocar as cores depois no gerador de cores.</p>
+  </div>
+
+  <div>
+    <div class="card" style="margin-bottom:16px">
+      <div class="zbar">
+        <b style="font-size:14px">Zoom</b>
+        <button class="sec" id="zout" title="Diminuir">−</button><span id="zv">100%</span><button class="sec" id="zin" title="Aumentar">+</button>
+        <button class="sec" id="zfit">Ajustar</button><button class="sec" id="z11" title="1 pixel da imagem = 1 pixel da tela">1:1</button>
+        <span class="hint" style="margin:0">Roda do mouse = zoom · arraste = mover · duplo clique = ajustar. As duas imagens se movem juntas.</span>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h3>Original</h3><div class="view" id="orig"><div class="ph">Suba ou arraste um PNG aqui</div><div class="stage" id="ostage" hidden></div></div></div>
+      <div class="card"><h3>SVG gerado</h3><div class="view" id="out"><div class="ph">O resultado aparece aqui</div><div class="stage" id="sstage" hidden></div></div></div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <div class="btns" style="margin:0"><button id="dl" disabled>Baixar SVG</button><button class="sec" id="cp" disabled>Copiar código</button></div>
+      <div id="status"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let work = null, pal = [], svgOut = '', imgName = 'imagem', timer = null, origSize = [0,0];
+
+const hex2 = h => [1,3,5].map(i => parseInt(h.slice(i,i+2),16));
+const rgb2 = c => '#' + c.map(v => Math.round(v).toString(16).padStart(2,'0')).join('').toUpperCase();
+function normHex(s){
+  s = String(s).trim().replace(/^#/,'');
+  if (/^[0-9a-f]{3}$/i.test(s)) s = s.split('').map(c=>c+c).join('');
+  return /^[0-9a-f]{6}$/i.test(s) ? '#'+s.toUpperCase() : null;
+}
+function parseHexes(t){
+  if (!t.includes('#')) t = t.replace(/(^|[\s,;])([0-9a-fA-F]{6})(?=$|[\s,;])/g,'$1#$2');
+  const out = [];
+  (t.match(/#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b/g) || []).forEach(m=>{ const h = normHex(m); if (h && !out.includes(h)) out.push(h); });
+  return out.slice(0,32);
+}
+
+/* ---------- carregar imagem ---------- */
+function loadFile(f){
+  if (!f || !f.type.startsWith('image/')) return;
+  imgName = f.name.replace(/\.[^.]+$/,'') || 'imagem';
+  const img = new Image(), url = URL.createObjectURL(f);
+  img.onload = () => { origSize = [img.naturalWidth, img.naturalHeight]; prepare(img); URL.revokeObjectURL(url); };
+  img.src = url;
+}
+function prepare(img){
+  const max = +$('res').value, sc = max / Math.max(origSize[0], origSize[1]);
+  const w = Math.max(1, Math.round(origSize[0]*sc)), h = Math.max(1, Math.round(origSize[1]*sc));
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const cx = cv.getContext('2d', {willReadFrequently:true});
+  cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high';
+  cx.drawImage(img, 0, 0, w, h);
+  work = {w, h, base: cx.getImageData(0,0,w,h).data, img, cv};
+  $('ostage').replaceChildren(cv); $('ostage').hidden = false; $('orig').querySelector('.ph').hidden = true;
+  fit(); schedule();
+}
+$('up').onclick = () => $('file').click();
+$('file').onchange = e => { loadFile(e.target.files[0]); e.target.value = ''; };
+const od = $('orig');
+od.addEventListener('dragover', e=>{ e.preventDefault(); od.classList.add('drag'); });
+od.addEventListener('dragleave', ()=>od.classList.remove('drag'));
+od.addEventListener('drop', e=>{ e.preventDefault(); od.classList.remove('drag'); loadFile(e.dataTransfer.files[0]); });
+document.addEventListener('paste', e=>{ const f = e.clipboardData && e.clipboardData.files[0]; if (f && f.type.startsWith('image/')) { e.preventDefault(); loadFile(f); } });
+$('res').onchange = () => { if (work) prepare(work.img); };
+
+/* ---------- lista de cores (modo informado) ---------- */
+const mode = () => document.querySelector('input[name=mode]:checked').value;
+function renderChips(sync){
+  if (sync) $('hexes').value = pal.join(' ');
+  $('chips').innerHTML = pal.map((c,i)=>`<span class="chip"><input type="color" data-i="${i}" value="${c.toLowerCase()}">${c}<b data-d="${i}">×</b></span>`).join('');
+}
+$('chips').addEventListener('input', e=>{
+  if (e.target.dataset.i == null) return;
+  pal[+e.target.dataset.i] = e.target.value.toUpperCase(); $('hexes').value = pal.join(' ');
+  e.target.parentNode.childNodes[1].textContent = pal[+e.target.dataset.i]; schedule();
+});
+$('chips').addEventListener('click', e=>{
+  if (e.target.dataset.d == null) return;
+  pal.splice(+e.target.dataset.d,1); renderChips(true); schedule();
+});
+$('hexes').addEventListener('input', () => { pal = parseHexes($('hexes').value); renderChips(false); schedule(); });
+$('clr').onclick = () => { pal = []; renderChips(true); schedule(); };
+document.querySelectorAll('input[name=mode]').forEach(r => r.onchange = () => {
+  $('assist').hidden = mode() !== 'manual';
+  od.classList.toggle('pick', mode()==='manual'); schedule();
+});
+$('detect').onclick = () => {
+  if (!work) return;
+  const d = pixels(); pal = extractPalette(d, +$('k').value);
+  renderChips(true); schedule();
+};
+function pick(e){
+  if (mode() !== 'manual' || !work) return;
+  const r = work.cv.getBoundingClientRect();
+  const fx = (e.clientX-r.left)/r.width, fy = (e.clientY-r.top)/r.height;
+  if (fx<0 || fy<0 || fx>=1 || fy>=1) return;
+  const x = Math.floor(fx*work.w), y = Math.floor(fy*work.h), i = (y*work.w+x)*4;
+  if (work.base[i+3] < 10) return;
+  const c = rgb2([work.base[i],work.base[i+1],work.base[i+2]]);
+  if (!pal.includes(c)) { pal.push(c); renderChips(true); schedule(); }
+}
+
+/* ---------- sliders ---------- */
+const fmt = { simp: v => (v/10).toFixed(1) };
+['k','alpha','tol','spk','smo','simp'].forEach(id=>{
+  const upd = () => { $(id+'v').textContent = (fmt[id] ? fmt[id]($(id).value) : $(id).value); };
+  $(id).oninput = () => { upd(); schedule(); }; upd();
+});
+['bg','curve','ord'].forEach(id => $(id).onchange = schedule);
+
+/* ---------- análise de cores ---------- */
+function pixels(){
+  const {w,h,base} = work, d = new Uint8ClampedArray(base), at = +$('alpha').value;
+  if ($('bg').checked) removeBg(d, w, h, at);
+  return d;
+}
+function removeBg(d, w, h, at){
+  let r=0,g=0,b=0,n=0;
+  [[0,0],[w-1,0],[0,h-1],[w-1,h-1]].forEach(([x,y])=>{ const i=(y*w+x)*4; if (d[i+3]>=at){ r+=d[i]; g+=d[i+1]; b+=d[i+2]; n++; } });
+  if (!n) return;
+  const bc = [r/n,g/n,b/n], lim = 40*40, seen = new Uint8Array(w*h), st = [];
+  const ok = p => { const i=p*4; return d[i+3]>=at && ((d[i]-bc[0])**2+(d[i+1]-bc[1])**2+(d[i+2]-bc[2])**2) < lim; };
+  const push = p => { if (!seen[p] && ok(p)) { seen[p]=1; st.push(p); } };
+  for (let x=0;x<w;x++){ push(x); push((h-1)*w+x); }
+  for (let y=0;y<h;y++){ push(y*w); push(y*w+w-1); }
+  while (st.length){
+    const p = st.pop(), x = p%w, y = (p/w)|0;
+    d[p*4+3] = 0;
+    if (x>0) push(p-1); if (x<w-1) push(p+1); if (y>0) push(p-w); if (y<h-1) push(p+w);
+  }
+}
+function extractPalette(d, k){
+  const at = +$('alpha').value, bins = new Map(); let total = 0;
+  for (let i=0;i<d.length;i+=4){
+    if (d[i+3] < at) continue; total++;
+    const key = ((d[i]>>3)<<10)|((d[i+1]>>3)<<5)|(d[i+2]>>3);
+    let b = bins.get(key); if (!b){ b=[0,0,0,0]; bins.set(key,b); }
+    b[0]++; b[1]+=d[i]; b[2]+=d[i+1]; b[3]+=d[i+2];
+  }
+  const arr = [...bins.values()].filter(b=>b[0] >= total*0.005).map(b=>({n:b[0], c:[b[1]/b[0],b[2]/b[0],b[3]/b[0]]})).sort((a,b)=>b.n-a.n);
+  const dist = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+  const blend = (c, pk) => {  // cor intermediária (antialias) entre duas já escolhidas?
+    for (let i=0;i<pk.length;i++) for (let j=i+1;j<pk.length;j++){
+      const A=pk[i].c, B=pk[j].c, v=[B[0]-A[0],B[1]-A[1],B[2]-A[2]], L=v[0]*v[0]+v[1]*v[1]+v[2]*v[2];
+      const t=((c[0]-A[0])*v[0]+(c[1]-A[1])*v[1]+(c[2]-A[2])*v[2])/L;
+      if (t>0.05 && t<0.95 && dist(c,[A[0]+t*v[0],A[1]+t*v[1],A[2]+t*v[2]]) < 16) return true;
+    }
+    return false;
+  };
+  let pick = [];
+  for (let dm=64; dm>=16; dm-=8){
+    pick = [];
+    for (const o of arr){ if (pick.every(p=>dist(p.c,o.c) >= dm) && !blend(o.c, pick)) { pick.push(o); if (pick.length===k) break; } }
+    if (pick.length === k) break;
+  }
+  return pick.map(p=>rgb2(p.c));
+}
+function classify(d, w, h, pc, tol){
+  const n = w*h, lab = new Int16Array(n), AMB = -2, t2 = tol*tol;
+  const near = (i) => { let b=0, bd=1e12; for (let j=0;j<pc.length;j++){ const q=(d[i]-pc[j][0])**2+(d[i+1]-pc[j][1])**2+(d[i+2]-pc[j][2])**2; if (q<bd){bd=q;b=j;} } return [b,bd]; };
+  const at = +$('alpha').value;
+  for (let p=0;p<n;p++){
+    const i = p*4;
+    if (d[i+3] < at) { lab[p] = -1; continue; }
+    const [b,bd] = near(i);
+    lab[p] = (tol>0 && bd > t2) ? AMB : b;
+  }
+  if (tol > 0){
+    let cur = lab, changed = true, it = 0;
+    while (changed && it++ < 40){
+      changed = false; const nl = cur.slice();
+      for (let y=0;y<h;y++) for (let x=0;x<w;x++){
+        const p = y*w+x; if (cur[p] !== AMB) continue;
+        let best=-1, bd=1e12; const i = p*4;
+        for (const q of [x>0?p-1:-1, x<w-1?p+1:-1, y>0?p-w:-1, y<h-1?p+w:-1]){
+          if (q<0 || cur[q]<0) continue;
+          const c = pc[cur[q]], v = (d[i]-c[0])**2+(d[i+1]-c[1])**2+(d[i+2]-c[2])**2;
+          if (v<bd){bd=v; best=cur[q];}
+        }
+        if (best>=0){ nl[p]=best; changed=true; }
+      }
+      cur = nl;
+    }
+    for (let p=0;p<n;p++) if (cur[p]===AMB) cur[p] = near(p*4)[0];
+    return cur;
+  }
+  return lab;
+}
+
+/* ---------- traçado ---------- */
+const DX = [1,0,-1,0], DY = [0,1,0,-1];
+function traceMask(m, w, h){
+  const W1 = w+1, bits = new Uint8Array(W1*(h+1));
+  const f = (x,y) => x>=0 && y>=0 && x<w && y<h && m[y*w+x];
+  for (let y=0;y<h;y++) for (let x=0;x<w;x++){
+    if (!m[y*w+x]) continue;
+    if (!f(x,y-1)) bits[y*W1+x] |= 1;
+    if (!f(x+1,y)) bits[y*W1+x+1] |= 2;
+    if (!f(x,y+1)) bits[(y+1)*W1+x+1] |= 4;
+    if (!f(x-1,y)) bits[(y+1)*W1+x] |= 8;
+  }
+  const loops = [];
+  for (let v=0; v<bits.length; v++){
+    while (bits[v]){
+      let d = 0; while (!(bits[v] & (1<<d))) d++;
+      bits[v] &= ~(1<<d);
+      const sx = v % W1, sy = (v / W1)|0, pts = [sx, sy];
+      let x = sx+DX[d], y = sy+DY[d], cd = d;
+      while (x !== sx || y !== sy){
+        pts.push(x, y);
+        const vv = y*W1+x; let nd = -1;
+        for (const t of [1,0,3]){ const c = (cd+t)&3; if (bits[vv] & (1<<c)) { nd = c; break; } }
+        if (nd < 0) break;
+        bits[vv] &= ~(1<<nd); cd = nd; x += DX[nd]; y += DY[nd];
+      }
+      loops.push(pts);
+    }
+  }
+  return loops;
+}
+function area(P){
+  let s = 0; const n = P.length/2;
+  for (let i=0;i<n;i++){ const j=(i+1)%n; s += P[2*i]*P[2*j+1] - P[2*j]*P[2*i+1]; }
+  return s/2;
+}
+function smooth(P, r){
+  const n = P.length/2, o = new Array(P.length), c = 2*r+1;
+  for (let i=0;i<n;i++){
+    let sx=0, sy=0;
+    for (let j=-r;j<=r;j++){ const k=((i+j)%n+n)%n; sx+=P[2*k]; sy+=P[2*k+1]; }
+    o[2*i]=sx/c; o[2*i+1]=sy/c;
+  }
+  return o;
+}
+function simplify(P, tol){
+  const n = P.length/2; if (n<=4 || tol<=0) return P;
+  let far=0, fd=-1;
+  for (let i=1;i<n;i++){ const q=(P[2*i]-P[0])**2+(P[2*i+1]-P[1])**2; if (q>fd){fd=q;far=i;} }
+  const keep = new Uint8Array(n); keep[0]=1; keep[far]=1;
+  const st = [[0,far],[far,n]];
+  while (st.length){
+    const [a,b] = st.pop(), bi = b%n;
+    const ax=P[2*a], ay=P[2*a+1], dx=P[2*bi]-ax, dy=P[2*bi+1]-ay, L=Math.hypot(dx,dy);
+    let md=0, mi=-1;
+    for (let i=a+1;i<b;i++){
+      const px=P[2*i]-ax, py=P[2*i+1]-ay;
+      const d = L ? Math.abs(dy*px-dx*py)/L : Math.hypot(px,py);
+      if (d>md){md=d;mi=i;}
+    }
+    if (mi>=0 && md>tol){ keep[mi]=1; st.push([a,mi],[mi,b]); }
+  }
+  const o = []; for (let i=0;i<n;i++) if (keep[i]) o.push(P[2*i],P[2*i+1]);
+  return o;
+}
+const F = v => String(Math.round(v*10)/10);
+function toPath(P, curve){
+  const n = P.length/2; if (n<3) return '';
+  if (!curve){
+    let s = 'M'+F(P[0])+' '+F(P[1]);
+    for (let i=1;i<n;i++) s += 'L'+F(P[2*i])+' '+F(P[2*i+1]);
+    return s+'Z';
+  }
+  const U = [], C = [];
+  for (let i=0;i<n;i++){
+    const p=(i+n-1)%n, q=(i+1)%n;
+    const ax=P[2*i]-P[2*p], ay=P[2*i+1]-P[2*p+1], bx=P[2*q]-P[2*i], by=P[2*q+1]-P[2*i+1];
+    const la=Math.hypot(ax,ay)||1, lb=Math.hypot(bx,by)||1;
+    C.push(Math.acos(Math.max(-1,Math.min(1,(ax*bx+ay*by)/(la*lb)))) > 0.79);
+    const tx=P[2*q]-P[2*p], ty=P[2*q+1]-P[2*p+1], lt=Math.hypot(tx,ty)||1;
+    U.push([tx/lt, ty/lt]);
+  }
+  let s = 'M'+F(P[0])+' '+F(P[1]);
+  for (let i=0;i<n;i++){
+    const j=(i+1)%n, sx=P[2*j]-P[2*i], sy=P[2*j+1]-P[2*i+1], len=Math.hypot(sx,sy);
+    if (C[i] && C[j]) { s += 'L'+F(P[2*j])+' '+F(P[2*j+1]); continue; }
+    const c1 = C[i] ? [P[2*i]+sx/3, P[2*i+1]+sy/3] : [P[2*i]+U[i][0]*len/3, P[2*i+1]+U[i][1]*len/3];
+    const c2 = C[j] ? [P[2*j]-sx/3, P[2*j+1]-sy/3] : [P[2*j]-U[j][0]*len/3, P[2*j+1]-U[j][1]*len/3];
+    s += 'C'+F(c1[0])+' '+F(c1[1])+' '+F(c2[0])+' '+F(c2[1])+' '+F(P[2*j])+' '+F(P[2*j+1]);
+  }
+  return s+'Z';
+}
+
+/* ---------- vetorizar ---------- */
+function schedule(){ clearTimeout(timer); timer = setTimeout(vectorize, 300); $('status').textContent = work ? 'Vetorizando…' : ''; }
+function vectorize(){
+  if (!work) return;
+  const t0 = performance.now(), {w,h} = work, d = pixels();
+  const hexes = mode()==='auto' ? extractPalette(d, +$('k').value) : pal;
+  if (!hexes.length){ $('status').textContent = 'Informe ao menos uma cor.'; return; }
+  const pc = hexes.map(hex2), lab = classify(d, w, h, pc, +$('tol').value);
+  const cnt = new Array(pc.length).fill(0);
+  for (let p=0;p<lab.length;p++) if (lab[p]>=0) cnt[lab[p]]++;
+  let order = hexes.map((_,i)=>i).filter(i=>cnt[i]>0);
+  if ($('ord').value === 'area') order.sort((a,b)=>cnt[b]-cnt[a]);
+  const rank = new Int16Array(pc.length).fill(-1); order.forEach((c,p)=>rank[c]=p);
+  const sm = +$('smo').value, tol = +$('simp').value/10, minA = +$('spk').value, curve = $('curve').value==='1';
+  const m = new Uint8Array(w*h); let paths = '', np = 0;
+  order.forEach((c,p)=>{
+    for (let i=0;i<m.length;i++) m[i] = (lab[i]>=0 && rank[lab[i]]>=p) ? 1 : 0;
+    const parts = [];
+    for (let L of traceMask(m, w, h)){
+      if (Math.abs(area(L)) < minA) continue;
+      if (sm>0) L = smooth(L, sm);
+      L = simplify(L, tol);
+      const s = toPath(L, curve); if (s) parts.push(s);
+    }
+    if (parts.length){ paths += `<path fill="${hexes[c]}" fill-rule="evenodd" d="${parts.join('')}"/>\n`; np++; }
+  });
+  svgOut = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${origSize[0]}" height="${origSize[1]}">\n${paths}</svg>`;
+  $('sstage').innerHTML = svgOut; $('sstage').hidden = false; $('out').querySelector('.ph').hidden = true; apply();
+  $('dl').disabled = $('cp').disabled = false;
+  $('status').textContent = `${order.length} cores · ${np} camadas · ${(svgOut.length/1024).toFixed(1)} KB · ${Math.round(performance.now()-t0)} ms`;
+}
+$('dl').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([svgOut],{type:'image/svg+xml'})); a.download = imgName+'.svg'; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+};
+$('cp').onclick = async () => {
+  try { await navigator.clipboard.writeText(svgOut); $('status').textContent = 'Código SVG copiado.'; }
+  catch { $('status').textContent = 'Não consegui copiar; use Baixar SVG.'; }
+};
+
+/* ---------- zoom e movimento (compartilhado entre as duas imagens) ---------- */
+const Z = {z:1, tx:0, ty:0, fw:0, fh:0, ox:0, oy:0, k:1};
+const VIEWS = [{v:$('orig'), s:$('ostage')}, {v:$('out'), s:$('sstage')}];
+function fit(){
+  if (!work) return;
+  const vw = VIEWS[0].v.clientWidth, vh = VIEWS[0].v.clientHeight;
+  Z.k = Math.min(vw/work.w, vh/work.h); Z.fw = work.w*Z.k; Z.fh = work.h*Z.k;
+  Z.ox = (vw-Z.fw)/2; Z.oy = (vh-Z.fh)/2; Z.z = 1; Z.tx = Z.ox; Z.ty = Z.oy; apply();
+}
+function apply(){
+  if (!work) return;
+  VIEWS.forEach(o=>{ const st = o.s.style; st.width = Z.fw+'px'; st.height = Z.fh+'px'; st.transform = `translate(${Z.tx}px,${Z.ty}px) scale(${Z.z})`; });
+  work.cv.style.imageRendering = (Z.k*Z.z >= 3) ? 'pixelated' : 'auto';
+  $('zv').textContent = Math.round(Z.z*100) + '%';
+}
+function zoomAt(f, mx, my){
+  const nz = Math.min(60, Math.max(0.5, Z.z*f)), r = nz/Z.z;
+  Z.tx = mx-(mx-Z.tx)*r; Z.ty = my-(my-Z.ty)*r; Z.z = nz; apply();
+}
+const zc = f => { const v = VIEWS[0].v; zoomAt(f, v.clientWidth/2, v.clientHeight/2); };
+$('zin').onclick = () => zc(1.4); $('zout').onclick = () => zc(1/1.4); $('zfit').onclick = fit;
+$('z11').onclick = () => { if (work) zc((1/Z.k)/Z.z); };
+window.addEventListener('resize', fit);
+VIEWS.forEach(({v}, idx)=>{
+  let st = null;
+  v.addEventListener('wheel', e=>{
+    if (!work) return; e.preventDefault();
+    const r = v.getBoundingClientRect(); zoomAt(Math.exp(-e.deltaY*0.0015), e.clientX-r.left, e.clientY-r.top);
+  }, {passive:false});
+  v.addEventListener('pointerdown', e=>{
+    if (!work || e.button > 0) return;
+    v.setPointerCapture(e.pointerId); st = {x:e.clientX, y:e.clientY, tx:Z.tx, ty:Z.ty, moved:false};
+  });
+  v.addEventListener('pointermove', e=>{
+    if (!st) return;
+    const dx = e.clientX-st.x, dy = e.clientY-st.y;
+    if (!st.moved && Math.abs(dx)+Math.abs(dy) > 4) { st.moved = true; v.classList.add('panning'); }
+    if (st.moved) { Z.tx = st.tx+dx; Z.ty = st.ty+dy; apply(); }
+  });
+  const end = e => {
+    if (!st) return;
+    if (!st.moved && idx===0 && e.type==='pointerup') pick(e);
+    st = null; v.classList.remove('panning');
+  };
+  v.addEventListener('pointerup', end); v.addEventListener('pointercancel', end);
+  v.addEventListener('dblclick', fit);
+});
+
+/* ---------- ajuda (?) ---------- */
+const HELP = {
+  mode: 'Automático: o programa descobre as cores da imagem sozinho. Informar as cores: você diz exatamente quais usar (cole hexadecimais, edite as bolinhas ou clique na imagem original) e cada pixel vai para a cor da lista mais parecida. Use este modo quando o automático errar uma cor ou quando quiser cores exatas.',
+  k: 'Teto de cores do SVG. É um máximo, não uma obrigação: se a imagem só tem 5 cores relevantes, saem 5. Aumente se uma cor pequena sumiu; diminua para simplificar. Também define quantas cores o botão "Detectar cores da imagem" procura.',
+  bg: 'Apaga um fundo sólido (por exemplo, um fundo branco em PNG sem transparência), partindo das bordas. Só some a cor que está ligada às bordas, então um branco dentro do desenho (como os olhos) é preservado. Não precisa se o PNG já tem fundo transparente.',
+  res: 'Tamanho, em pixels do lado maior, em que a imagem é analisada. Maior = mais detalhe e curvas mais precisas, porém mais lento e com arquivo maior. Imagens pequenas são ampliadas com suavização, o que melhora as curvas. 512 serve para a maioria dos ícones. O SVG final mantém o tamanho original da imagem.',
+  alpha: 'Define o que conta como "vazio". Pixels com opacidade abaixo desse valor (0 a 255) viram transparência; os acima entram no desenho. Aumente para cortar halos e sombras suaves; diminua para manter bordas semitransparentes.',
+  tol: 'Quanto a cor de um pixel pode diferir da paleta para ser aceita direto. Pixels que destoam mais que isso são tratados como mistura de borda (antialias) e passam para a cor vizinha mais parecida, evitando linhas de cor errada entre duas cores. Baixo = corrige mais; alto = corrige menos; 0 desliga a correção. Se você informou cores aproximadas, use um valor alto ou 0.',
+  spk: 'Remove ilhas e furos menores que esse tamanho (em pixels² na resolução de trabalho). Aumente se aparecerem sujeirinhas; diminua para preservar detalhes minúsculos, como pontos e pupilas pequenas.',
+  smo: 'Alisa o contorno antes de simplificar, tirando o serrilhado de "escada" dos pixels. 0 = fiel ao pixel, porém serrilhado. Alto = curvas lisas, mas cantos ficam arredondados e detalhes finos se perdem.',
+  simp: 'Tolerância, em pixels, para reduzir os pontos de cada contorno. Baixo = mais fiel e arquivo maior. Alto = poucos pontos e arquivo leve, mas formas mais aproximadas e angulosas.',
+  curve: 'Curvas Bézier: contornos lisos, ideais para ícones e logos (cantos agudos são mantidos). Retas: só segmentos retos entre os pontos, estilo poligonal; útil para formas geométricas ou se a curva estiver ondulando.',
+  ord: 'O visual final é o mesmo nas duas opções; muda como o SVG é montado por dentro, o que importa se você for editar as camadas. "Maior área embaixo": o fundo grande fica atrás e os detalhes por cima. "Ordem da lista": a primeira cor da lista fica na camada de baixo.'
+};
+const boxes = [];
+Object.entries(HELP).forEach(([id, txt])=>{
+  const row = id==='mode' ? document.querySelector('.seg') : $(id).closest('.row');
+  const box = document.createElement('p'); box.className = 'helpbox'; box.hidden = true; box.textContent = txt;
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'q'; b.textContent = '?'; b.title = 'O que isso faz?';
+  b.setAttribute('aria-label', 'Explicar esta configuração');
+  const toggle = on => { box.hidden = !on; b.classList.toggle('on', on); };
+  b.onclick = () => toggle(box.hidden);
+  row.appendChild(b); row.after(box); boxes.push(toggle);
+});
+let allOpen = false;
+$('helpall').onclick = () => { allOpen = !allOpen; boxes.forEach(t=>t(allOpen)); $('helpall').textContent = allOpen ? '? Recolher explicações' : '? Explicar tudo'; };
+</script>
+</body>
+</html>
